@@ -14,15 +14,18 @@ Desktop app (Electron, system tray) that records your League of Legends matches 
 
 ## Install
 
-1. Download `LOL-Match-Recorder-Setup-<version>.exe` from the [latest release](https://github.com/khanhtq2802/lol-match-recorder/releases/latest).
-2. Run it. It installs the app for your Windows user (no admin rights needed), adds a desktop and Start menu shortcut, and starts the app.
-3. Windows may show "Windows protected your PC" because the installer is not signed: click `More info`, then `Run anyway`.
+LOL Match Recorder is installed, updated and started by [LOL Hub](https://github.com/khanhtq2802/lol-hub):
 
-To update, run the setup of the new version, your settings are kept. To uninstall, use `Settings > Apps > Installed apps > LOL Match Recorder`.
+1. Install LOL Hub.
+2. Click `Install` next to LOL Match Recorder. If an older version is on the computer, the hub offers to replace it, your settings are kept.
+
+The app starts with Windows when it is enabled in the hub and the hub starts with Windows.
+
+Without the hub: extract `LOL-Match-Recorder-<version>-hub.zip` from the [releases](https://github.com/khanhtq2802/lol-match-recorder/releases) to a folder of its own and run `LOL Match Recorder.exe`. It then doesn't start with Windows or update by itself.
 
 ## How to use
 
-1. Run the app. It sits in the system tray (red dot on the icon while recording). The packaged app starts with Windows (untick "Start with Windows" in the tray menu to stop it).
+1. Run the app. It sits in the system tray (red dot on the icon while recording).
 2. Pick your microphone in the tray menu (`Microphone`). By default it uses the first one found.
 3. To record your Discord voice chat, tick `Record Discord voice chat` in the tray menu. It is off by default.
 4. Play. Recording starts and stops by itself, a notification tells you when a recording is saved or deleted.
@@ -60,6 +63,8 @@ npm start
 # package the app into dist/win-unpacked ("LOL Match Recorder.exe")
 npm run dist
 
-# build the installer (dist/LOL-Match-Recorder-Setup-<version>.exe)
+# build the package for the hub (dist/LOL-Match-Recorder-<version>-hub.zip)
 npm run release
 ```
+
+To publish: raise the version in `package.json`, run `npm run release`, and make a GitHub release tagged `v<version>` with `LOL-Match-Recorder-<version>-hub.zip`. The hub only finds releases with that file.

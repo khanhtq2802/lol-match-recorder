@@ -1,0 +1,10 @@
+{
+	"schema": 1,
+	"id": "lol-match-recorder",
+	"name": "LOL Match Recorder",
+	"description": "Records your matches from champ select to the end of the game, with your microphone",
+	"repo": "khanhtq2802/lol-match-recorder",
+	"exe": "LOL Match Recorder.exe",
+	"icon": "hub-icon.svg",
+	"quitTimeoutSeconds": 180
+}

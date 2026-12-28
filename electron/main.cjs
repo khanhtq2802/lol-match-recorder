@@ -1,5 +1,4 @@
 const { app, Menu, Notification, Tray, dialog, nativeImage, shell } = require('electron');
-const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const ffmpegPath = require('ffmpeg-static');
@@ -22,6 +21,8 @@ let watcher;
 let mics = [];
 let icons = { idle: null, recording: null };
 let quitting = false;
+// the recording is finished, the app can quit
+let saved = false;
 
 // the app icon with a red dot in the bottom right corner
 function createIcons() {
@@ -72,39 +73,8 @@ function updateTooltip() {
 	tray.setToolTip(`${APP_NAME} - ${statusText()}${elapsed}`);
 }
 
-// Start with Windows, only for the packaged app (a dev run would register the bare electron.exe)
-const startupMarker = () => path.join(app.getPath('userData'), 'startup-initialized');
-// the exe is the stock electron.exe, so name the startup entry explicitly (else "electron.app.Electron")
-const LOGIN_ITEM = { path: process.execPath, name: APP_NAME };
-
-// Reads the startup entry from the registry: app.getLoginItemSettings() never finds it, it looks up
-// the default entry name and fails to match an exe path with spaces ("LOL Match Recorder.exe").
-const RUN_KEY = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run';
-function opensAtLogin() {
-	try {
-		const entry = execFileSync('reg', ['query', RUN_KEY, '/v', LOGIN_ITEM.name], {
-			encoding: 'utf8',
-			windowsHide: true,
-			stdio: ['ignore', 'pipe', 'ignore']
-		});
-		return entry.toLowerCase().includes(process.execPath.toLowerCase());
-	} catch {
-		// no entry
-		return false;
-	}
-}
-
-function setOpenAtLogin(openAtLogin) {
-	app.setLoginItemSettings({ ...LOGIN_ITEM, openAtLogin });
-	updateTrayMenu();
-}
-
-// turned on the first time the app runs, the tray menu turns it off
-function initOpenAtLogin() {
-	if (!app.isPackaged || fs.existsSync(startupMarker())) return;
-	setOpenAtLogin(true);
-	fs.writeFileSync(startupMarker(), '');
-}
+// LOL Hub closes the app by starting it once more with this argument
+const QUIT_ARG = '--hub-quit';
 
 async function refreshMics() {
 	mics = await recorder.listMics();
@@ -209,21 +179,18 @@ function updateTrayMenu() {
 			{ label: 'Open the recordings folder', click: openFolder },
 			{ label: `Change the folder... (${settings.outputDir})`, click: changeFolder },
 			{ type: 'separator' },
-			{
-				label: 'Start with Windows',
-				type: 'checkbox',
-				enabled: app.isPackaged,
-				checked: opensAtLogin(),
-				click: (item) => setOpenAtLogin(item.checked)
-			},
 			{ label: 'Quit', click: () => app.quit() }
 		])
 	);
 }
 
-if (!app.requestSingleInstanceLock()) {
+// with the argument the first instance quits, or this one when no other is running
+if (!app.requestSingleInstanceLock() || process.argv.includes(QUIT_ARG)) {
 	app.quit();
 } else {
+	app.on('second-instance', (_event, argv) => {
+		if (argv.includes(QUIT_ARG)) app.quit();
+	});
 	app.whenReady().then(() => {
 		app.setAppUserModelId(APP_NAME);
 		recorder = new Recorder({
@@ -237,7 +204,6 @@ if (!app.requestSingleInstanceLock()) {
 		icons = createIcons();
 		tray = new Tray(icons.idle);
 		tray.on('click', () => tray?.popUpContextMenu());
-		initOpenAtLogin();
 		updateTrayMenu();
 
 		watcher.on('change', updateTrayMenu);
@@ -256,12 +222,16 @@ if (!app.requestSingleInstanceLock()) {
 		watcher.start();
 	});
 
-	// finish the file before quitting
+	// finish the file before quitting, also when asked to quit again meanwhile
 	app.on('before-quit', (event) => {
-		if (quitting || !watcher || watcher.state === 'idle') return;
+		if (saved || !watcher || (!quitting && watcher.state === 'idle')) return;
 		event.preventDefault();
+		if (quitting) return;
 		quitting = true;
-		watcher.stopAndKeep().finally(() => app.quit());
+		watcher.stopAndKeep().finally(() => {
+			saved = true;
+			app.quit();
+		});
 	});
 
 	// tray only, no windows
