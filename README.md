@@ -23,14 +23,16 @@ The app starts with Windows when it is enabled in the hub and the hub starts wit
 
 Without the hub: extract `LOL-Match-Recorder-<version>-hub.zip` from the [releases](https://github.com/khanhtq2802/lol-match-recorder/releases) to a folder of its own and run `LOL Match Recorder.exe`. It then doesn't start with Windows or update by itself.
 
+Under the hub the app has no tray icon of its own: the status and all settings are in LOL Hub (needs LOL Hub 0.2.0), in its window under `Settings` and in its tray menu. Without the hub they are in the tray menu of the app.
+
 ## How to use
 
-1. Run the app. It sits in the system tray (red dot on the icon while recording).
-2. Pick your microphone in the tray menu (`Microphone`). By default it uses the first one found.
-3. To record your Discord voice chat, tick `Record Discord voice chat` in the tray menu. It is off by default.
+1. Run the app. It runs in the background, with a red dot on the tray icon of the hub while recording.
+2. Pick your microphone in the settings (`Microphone`). By default it uses the first one found.
+3. To record your Discord voice chat, turn on `Record Discord voice chat` in the settings. It is off by default.
 4. Play. Recording starts and stops by itself, a notification tells you when a recording is saved or deleted.
 
-Tray menu:
+Settings:
 
 - `Stop and keep the recording` / `Stop and delete the recording` while recording. The current match is then not recorded again.
 - `Auto record` turns the automatic recording off and on

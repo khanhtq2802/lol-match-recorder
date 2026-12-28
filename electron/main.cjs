@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const ffmpegPath = require('ffmpeg-static');
 const { Recorder } = require('./recorder.cjs');
+const { connectHub } = require('./hubLink.cjs');
 const { MatchWatcher } = require('./matchWatcher.cjs');
 const { getSettings, updateSettings } = require('./settings.cjs');
 
@@ -13,6 +14,8 @@ const AUDIO_HELPER = path.join(__dirname, '..', 'vendor', 'process-audio.exe');
 
 /** @type {Tray | null} */
 let tray = null;
+/** @type {ReturnType<typeof connectHub> | null} */
+let hub = null;
 /** @type {Recorder} */
 let recorder;
 /** @type {MatchWatcher} */
@@ -78,7 +81,7 @@ const QUIT_ARG = '--hub-quit';
 
 async function refreshMics() {
 	mics = await recorder.listMics();
-	updateTrayMenu();
+	update();
 }
 
 async function changeFolder() {
@@ -88,8 +91,12 @@ async function changeFolder() {
 		properties: ['openDirectory', 'createDirectory']
 	});
 	if (canceled || !filePaths[0]) return;
-	updateSettings({ outputDir: filePaths[0] });
-	updateTrayMenu();
+	change({ outputDir: filePaths[0] });
+}
+
+function change(changes) {
+	updateSettings(changes);
+	update();
 }
 
 function openFolder() {
@@ -98,13 +105,99 @@ function openFolder() {
 	shell.openPath(outputDir);
 }
 
+// the default mic is the first one found
+function currentMic() {
+	const { micName } = getSettings();
+	return micName && mics.includes(micName) ? micName : mics[0];
+}
+
+const bitrateLabel = (mbps) => `${mbps} Mbps (~${Math.round((mbps * 60) / 8 / 10) * 10} MB/min)`;
+
+/** Shows the current state, in the hub or else in the tray menu */
+function update() {
+	updateHub();
+	updateTrayMenu();
+}
+
+const NO_MIC = '';
+
+function updateHub() {
+	const settings = getSettings();
+	const recording = watcher.state !== 'idle';
+	hub?.show({
+		status: statusText(),
+		badge: recording,
+		since: recording && recorder.recording ? Date.now() - recorder.elapsed : null,
+		items: [
+			...(recording
+				? [
+						{ type: 'action', id: 'stopAndKeep', label: 'Stop and keep the recording' },
+						{ type: 'action', id: 'discard', label: 'Stop and delete the recording' }
+				  ]
+				: []),
+			{ type: 'toggle', id: 'autoRecord', label: 'Auto record', value: settings.autoRecord },
+			{
+				type: 'choice',
+				id: 'mic',
+				label: 'Microphone',
+				value: settings.micEnabled ? currentMic() ?? NO_MIC : NO_MIC,
+				options: [
+					{ value: NO_MIC, label: 'No microphone' },
+					...mics.map((name) => ({ value: name, label: name }))
+				]
+			},
+			{ type: 'action', id: 'refreshMics', label: 'Refresh the microphones' },
+			{
+				type: 'toggle',
+				id: 'discordEnabled',
+				label: 'Record Discord voice chat',
+				hint: 'From the next recording on. Tell the people you record.',
+				value: settings.discordEnabled
+			},
+			{
+				type: 'choice',
+				id: 'bitrateMbps',
+				label: 'Quality',
+				value: settings.bitrateMbps,
+				options: BITRATES.map((mbps) => ({ value: mbps, label: bitrateLabel(mbps) }))
+			},
+			{ type: 'folder', id: 'outputDir', label: 'Recordings folder', value: settings.outputDir },
+			{ type: 'action', id: 'openFolder', label: 'Open the recordings folder' },
+			{ type: 'text', label: `Encoder: ${recorder.encoder?.name ?? 'detecting...'}` }
+		]
+	});
+}
+
+/** The user changed something in the hub */
+function onHubSet(id, value) {
+	if (id === 'stopAndKeep') watcher.stopAndKeep();
+	else if (id === 'discard') watcher.discard();
+	else if (id === 'refreshMics') refreshMics();
+	else if (id === 'openFolder') openFolder();
+	else if (id === 'autoRecord' || id === 'discordEnabled') change({ [id]: value === true });
+	else if (id === 'bitrateMbps' && BITRATES.includes(value)) change({ bitrateMbps: value });
+	else if (id === 'outputDir' && typeof value === 'string' && path.isAbsolute(value)) {
+		change({ outputDir: value });
+	} else if (id === 'mic' && value === NO_MIC) change({ micEnabled: false });
+	else if (id === 'mic' && mics.includes(value)) change({ micEnabled: true, micName: value });
+}
+
+function showTray(visible) {
+	if (visible && !tray) {
+		tray = new Tray(icons.idle);
+		tray.on('click', () => tray?.popUpContextMenu());
+		updateTrayMenu();
+	} else if (!visible && tray) {
+		tray.destroy();
+		tray = null;
+	}
+}
+
 function updateTrayMenu() {
 	if (!tray) return;
 	const settings = getSettings();
 	const recording = watcher.state !== 'idle';
-	// the default mic is the first one found
-	const currentMic =
-		settings.micName && mics.includes(settings.micName) ? settings.micName : mics[0];
+	const mic = currentMic();
 
 	tray.setImage(recording ? icons.recording : icons.idle);
 	updateTooltip();
@@ -125,8 +218,7 @@ function updateTrayMenu() {
 				type: 'checkbox',
 				checked: settings.autoRecord,
 				click: (item) => {
-					updateSettings({ autoRecord: item.checked });
-					updateTrayMenu();
+					change({ autoRecord: item.checked });
 				}
 			},
 			{
@@ -137,17 +229,15 @@ function updateTrayMenu() {
 						type: 'radio',
 						checked: !settings.micEnabled,
 						click: () => {
-							updateSettings({ micEnabled: false });
-							updateTrayMenu();
+							change({ micEnabled: false });
 						}
 					},
 					...mics.map((name) => ({
 						label: name,
 						type: 'radio',
-						checked: settings.micEnabled && name === currentMic,
+						checked: settings.micEnabled && name === mic,
 						click: () => {
-							updateSettings({ micEnabled: true, micName: name });
-							updateTrayMenu();
+							change({ micEnabled: true, micName: name });
 						}
 					})),
 					{ type: 'separator' },
@@ -159,19 +249,17 @@ function updateTrayMenu() {
 				type: 'checkbox',
 				checked: settings.discordEnabled,
 				click: (item) => {
-					updateSettings({ discordEnabled: item.checked });
-					updateTrayMenu();
+					change({ discordEnabled: item.checked });
 				}
 			},
 			{
 				label: 'Quality',
 				submenu: BITRATES.map((mbps) => ({
-					label: `${mbps} Mbps (~${Math.round((mbps * 60) / 8 / 10) * 10} MB/min)`,
+					label: bitrateLabel(mbps),
 					type: 'radio',
 					checked: settings.bitrateMbps === mbps,
 					click: () => {
-						updateSettings({ bitrateMbps: mbps });
-						updateTrayMenu();
+						change({ bitrateMbps: mbps });
 					}
 				}))
 			},
@@ -202,11 +290,10 @@ if (!app.requestSingleInstanceLock() || process.argv.includes(QUIT_ARG)) {
 		watcher = new MatchWatcher({ recorder, getSettings });
 
 		icons = createIcons();
-		tray = new Tray(icons.idle);
-		tray.on('click', () => tray?.popUpContextMenu());
-		updateTrayMenu();
+		hub = connectHub({ onSet: onHubSet, onChange: (connected) => showTray(!connected) });
+		update();
 
-		watcher.on('change', updateTrayMenu);
+		watcher.on('change', update);
 		watcher.on('saved', (file) => notify(`Saved ${path.basename(file)}`, file));
 		watcher.on('discarded', (reason) => {
 			if (reason === 'dodge') notify('Champ select ended without a match, recording deleted');
@@ -217,7 +304,7 @@ if (!app.requestSingleInstanceLock() || process.argv.includes(QUIT_ARG)) {
 		recorder
 			.probeEncoder()
 			.catch((error) => notify(error.message))
-			.finally(updateTrayMenu);
+			.finally(update);
 		refreshMics();
 		watcher.start();
 	});
